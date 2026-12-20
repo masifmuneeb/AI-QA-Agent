@@ -14,6 +14,26 @@ if (!baseUrl || !email || !apiToken) {
 // Prepare Jira authentication
 const auth = Buffer.from(`${email}:${apiToken}`).toString("base64");
 
+function extractText(content: any[]): string {
+  let result = "";
+
+  for (const item of content) {
+    if (item.text) {
+      result += item.text;
+    }
+
+    if (item.content) {
+      result += extractText(item.content);
+    }
+
+    if (item.type === "paragraph" || item.type === "heading") {
+      result += "\n";
+    }
+  }
+
+  return result;
+}
+
 // Get an issue from Jira
 async function getIssue(issueKey: string) {
   const response = await axios.get(
@@ -44,10 +64,15 @@ async function main() {
     console.log("Summary:", issue.fields.summary);
     console.log("Issue Type:", issue.fields.issuetype?.name);
     console.log("Status:", issue.fields.status?.name);
-    console.log(
-      "Description:",
-      JSON.stringify(issue.fields.description, null, 2)
-    );
+    const description = issue.fields.description;
+
+console.log("\n--- Jira Description ---");
+
+if (description?.content) {
+  console.log(extractText(description.content));
+} else {
+  console.log("No description available.");
+}
   } catch (error) {
     if (axios.isAxiosError(error)) {
       console.error(
