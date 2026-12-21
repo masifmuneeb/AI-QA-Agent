@@ -9,6 +9,7 @@
   "keywords": [],
   "type": "commonjs",
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"

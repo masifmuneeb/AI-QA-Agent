@@ -1,0 +1,76 @@
+
+{
+  "issueKey": "KAN-4",
+  "title": "Login",
+  "testCases": [
+    {
+      "id": "TC-001",
+      "title": "Login with valid credentials",
+      "type": "Positive",
+      "steps": [
+        "Navigate to the login page",
+        "Enter a valid registered email",
+        "Enter the correct password",
+        "Click Sign in"
+      ],
+      "expectedResult": "User should be successfully logged in and redirected to the dashboard."
+    },
+    {
+      "id": "TC-002",
+      "title": "Login with incorrect password",
+      "type": "Negative",
+      "steps": [
+        "Navigate to the login page",
+        "Enter a valid registered email",
+        "Enter an incorrect password",
+        "Click Sign in"
+      ],
+      "expectedResult": "Login should fail and an appropriate error message should appear."
+    },
+    {
+      "id": "TC-003",
+      "title": "Login with unregistered email",
+      "type": "Negative",
+      "steps": [
+        "Navigate to the login page",
+        "Enter an email address not registered in the application",
+        "Enter a password",
+        "Click Sign in"
+      ],
+      "expectedResult": "Login should fail and an appropriate error message should appear."
+    },
+    {
+      "id": "TC-004",
+      "title": "Submit login form with empty fields",
+      "type": "Negative",
+      "steps": [
+        "Navigate to the login page",
+        "Leave email and password empty",
+        "Click Sign in"
+      ],
+      "expectedResult": "Login should not proceed and required-field validation should appear."
+    },
+    {
+      "id": "TC-005",
+      "title": "Login with invalid email format",
+      "type": "Negative",
+      "steps": [
+        "Navigate to the login page",
+        "Enter an invalid email format",
+        "Enter a password",
+        "Click Sign in"
+      ],
+      "expectedResult": "The application should reject the invalid email format and display validation."
+    },
+    {
+      "id": "TC-006",
+      "title": "Verify password masking",
+      "type": "Positive",
+      "steps": [
+        "Navigate to the login page",
+        "Enter a password in the password field"
+      ],
+      "expectedResult": "Password characters should be masked by default."
+    }
+  ]
+}
