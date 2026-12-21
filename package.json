@@ -1,10 +1,12 @@
+
 {
   "name": "ai-qa-agent",
   "version": "1.0.0",
-  "description": "",
+  "description": "AI-powered QA execution agent",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "playwright test",
+    "qa": "tsx src/run-qa.ts"
   },
   "keywords": [],
   "type": "commonjs",

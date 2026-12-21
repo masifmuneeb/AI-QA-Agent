@@ -77,8 +77,9 @@ async function main() {
     console.log("\nAgent workflow completed successfully!");
 
   } catch (error) {
-    console.error("\nAgent Error:", error);
-  }
+  console.error("\nAgent Error:", error);
+  process.exitCode = 1;
+}
 }
 
 main();
