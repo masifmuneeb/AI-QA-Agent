@@ -6,13 +6,25 @@ const baseUrl = process.env.JIRA_BASE_URL;
 const email = process.env.JIRA_EMAIL;
 const apiToken = process.env.JIRA_API_TOKEN;
 
-// Check that Jira credentials are available
 if (!baseUrl || !email || !apiToken) {
-  throw new Error("Missing Jira credentials. Please check your .env file.");
+  throw new Error("Missing Jira credentials. Check your .env file.");
 }
 
-// Prepare Jira authentication
 const auth = Buffer.from(`${email}:${apiToken}`).toString("base64");
+
+export interface JiraIssue {
+  key: string;
+  fields: {
+    summary: string;
+    description: any;
+    status: {
+      name: string;
+    };
+    issuetype: {
+      name: string;
+    };
+  };
+}
 
 function extractText(content: any[]): string {
   let result = "";
@@ -34,8 +46,7 @@ function extractText(content: any[]): string {
   return result;
 }
 
-// Get an issue from Jira
-async function getIssue(issueKey: string) {
+export async function getIssue(issueKey: string): Promise<JiraIssue> {
   const response = await axios.get(
     `${baseUrl}/rest/api/3/issue/${issueKey}`,
     {
@@ -52,38 +63,16 @@ async function getIssue(issueKey: string) {
   return response.data;
 }
 
-// Run the Jira connection
-async function main() {
-  const issueKey = process.argv[2] || "KAN-4";
+export function getIssueDescription(issue: JiraIssue): string {
+  const description = issue.fields.description;
 
-  try {
-    const issue = await getIssue(issueKey);
-
-    console.log("\nJira issue retrieved successfully!");
-    console.log("Issue Key:", issue.key);
-    console.log("Summary:", issue.fields.summary);
-    console.log("Issue Type:", issue.fields.issuetype?.name);
-    console.log("Status:", issue.fields.status?.name);
-    const description = issue.fields.description;
-
-console.log("\n--- Jira Description ---");
-
-if (description?.content) {
-  console.log(extractText(description.content));
-} else {
-  console.log("No description available.");
-}
-  } catch (error) {
-    if (axios.isAxiosError(error)) {
-      console.error(
-        "Jira request failed:",
-        error.response?.status,
-        error.response?.data || error.message
-      );
-    } else {
-      console.error(error);
-    }
+  if (typeof description === "string") {
+    return description;
   }
-}
 
-main();
+  if (description?.content) {
+    return extractText(description.content);
+  }
+
+  return "";
+}
