@@ -42,6 +42,14 @@ interface PlaywrightSuite {
   suites?: PlaywrightSuite[];
 }
 
+interface ExecutedTest {
+  id: string;
+  title: string;
+  status: string;
+  duration: number;
+  error: string;
+}
+
 interface PlaywrightReport {
   suites: PlaywrightSuite[];
 }
@@ -50,8 +58,8 @@ const issueKey = process.argv[2] || "KAN-4";
 
 function collectTests(
   suites: PlaywrightSuite[],
-  results: any[] = []
-): any[] {
+  results: ExecutedTest[] = []
+): ExecutedTest[] {
   for (const suite of suites) {
     for (const spec of suite.specs || []) {
       for (const test of spec.tests || []) {
@@ -65,8 +73,7 @@ function collectTests(
           title: spec.title,
           status: lastAttempt?.status || "unknown",
           duration: attempts.reduce(
-            (total: number, result: PlaywrightResult) =>
-              total + (result.duration || 0),
+            (total, result) => total + (result.duration || 0),
             0
           ),
           error:
@@ -114,6 +121,15 @@ async function generateReport() {
 
   const executedTests = collectTests(playwrightData.suites);
 
+  // Sort report rows by numeric test case ID.
+  // This does not change the actual test execution order.
+  executedTests.sort((a, b) => {
+    const numberA = Number(a.id.match(/\d+/)?.[0] || 0);
+    const numberB = Number(b.id.match(/\d+/)?.[0] || 0);
+
+    return numberA - numberB;
+  });
+
   const workbook = new ExcelJS.Workbook();
 
   workbook.creator = "AI QA Agent";
@@ -127,8 +143,10 @@ async function generateReport() {
   ).length;
 
   const failed = executedTests.filter(
-    test => test.status === "failed" ||
-            test.status === "timedOut"
+    test =>
+      test.status === "failed" ||
+      test.status === "timedOut" ||
+      test.status === "interrupted"
   ).length;
 
   const skipped = executedTests.filter(
@@ -218,7 +236,11 @@ async function generateReport() {
     });
   }
 
-  details.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+  details.getRow(1).font = {
+    bold: true,
+    color: { argb: "FFFFFFFF" }
+  };
+
   details.getRow(1).fill = {
     type: "pattern",
     pattern: "solid",
@@ -258,20 +280,20 @@ async function generateReport() {
 
   const now = new Date();
 
-const timestamp = [
-  now.getFullYear(),
-  String(now.getMonth() + 1).padStart(2, "0"),
-  String(now.getDate()).padStart(2, "0")
-].join("-") + "_" + [
-  String(now.getHours()).padStart(2, "0"),
-  String(now.getMinutes()).padStart(2, "0"),
-  String(now.getSeconds()).padStart(2, "0")
-].join("-");
+  const timestamp = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0")
+  ].join("-") + "_" + [
+    String(now.getHours()).padStart(2, "0"),
+    String(now.getMinutes()).padStart(2, "0"),
+    String(now.getSeconds()).padStart(2, "0")
+  ].join("-");
 
-const reportPath = path.join(
-  reportFolder,
-  `${issueKey}_Test_Execution_Report_${timestamp}.xlsx`
-);
+  const reportPath = path.join(
+    reportFolder,
+    `${issueKey}_Test_Execution_Report_${timestamp}.xlsx`
+  );
 
   await workbook.xlsx.writeFile(reportPath);
 
