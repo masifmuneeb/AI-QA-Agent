@@ -1,94 +1,71 @@
 
 import { chromium } from "@playwright/test";
-import dotenv from "dotenv";
 
-dotenv.config();
-
-async function inspectLoginPage() {
+async function inspectForgotPassword() {
   const browser = await chromium.launch({
     channel: "chrome",
     headless: false
   });
 
-  try {
-    // Temporarily ignore SSL certificate errors for staging inspection.
-    const context = await browser.newContext({
-      ignoreHTTPSErrors: true
-    });
+  const page = await browser.newPage({
+    ignoreHTTPSErrors: true
+  });
 
-    const page = await context.newPage();
+  await page.goto(
+    "https://ec2-3-144-47-9.us-east-2.compute.amazonaws.com/login/forgot-password"
+  );
 
-    const url = process.env.TEST_BASE_URL;
+  await page.waitForLoadState("networkidle");
 
-    if (!url) {
-      throw new Error("TEST_BASE_URL is missing from .env");
-    }
+  console.log("\n========== PAGE INFORMATION ==========");
+  console.log("Page title:", await page.title());
+  console.log("URL:", page.url());
 
-    console.log("Opening staging application...");
+  console.log("\n========== INPUT ELEMENTS ==========");
 
-    await page.goto(url, {
-      waitUntil: "domcontentloaded",
-      timeout: 60000
-    });
+  const inputs = await page.locator("input").evaluateAll(elements =>
+    elements.map(element => ({
+      tag: element.tagName,
+      type: element.getAttribute("type"),
+      name: element.getAttribute("name"),
+      placeholder: element.getAttribute("placeholder"),
+      id: element.id,
+      outerHTML: element.outerHTML
+    }))
+  );
 
-    await page.waitForTimeout(5000);
+  console.log(JSON.stringify(inputs, null, 2));
 
-    console.log("\nPage Information:");
-    console.log("URL:", page.url());
-    console.log("Title:", await page.title());
+  console.log("\n========== BUTTON ELEMENTS ==========");
 
-    console.log("\nPage Text:");
-    console.log(
-      (await page.locator("body").innerText()).slice(0, 2000)
-    );
+  const buttons = await page.locator("button").evaluateAll(elements =>
+    elements.map(element => ({
+      text: element.textContent?.trim(),
+      type: element.getAttribute("type"),
+      outerHTML: element.outerHTML
+    }))
+  );
 
-    console.log("\nInput Fields:");
+  console.log(JSON.stringify(buttons, null, 2));
 
-    const inputs = await page.locator("input").evaluateAll(elements =>
-      elements.map(element => {
-        const input = element as HTMLInputElement;
+  console.log("\n========== LINKS ==========");
 
-        return {
-          type: input.type,
-          name: input.name,
-          id: input.id,
-          placeholder: input.placeholder
-        };
-      })
-    );
+  const links = await page.locator("a").evaluateAll(elements =>
+    elements.map(element => ({
+      text: element.textContent?.trim(),
+      href: element.getAttribute("href")
+    }))
+  );
 
-    console.log(inputs);
+  console.log(JSON.stringify(links, null, 2));
 
-    console.log("\nButtons:");
+  console.log("\n========== PAGE TEXT ==========");
+  console.log((await page.locator("body").innerText()).slice(0, 2000));
 
-    const buttons = await page.locator("button").evaluateAll(elements =>
-      elements.map(element => {
-        const button = element as HTMLButtonElement;
-
-        return {
-          text: button.innerText,
-          ariaLabel: button.getAttribute("aria-label")
-        };
-      })
-    );
-
-    console.log(buttons);
-
-    await page.screenshot({
-      path: "staging-login.png",
-      fullPage: true
-    });
-
-    console.log("\nInspection complete!");
-    console.log("Screenshot saved: staging-login.png");
-
-    await context.close();
-
-  } catch (error) {
-    console.error("Inspection failed:", error);
-  } finally {
-    await browser.close();
-  }
+  await browser.close();
 }
 
-inspectLoginPage();
+inspectForgotPassword().catch(error => {
+  console.error("Inspection failed:", error);
+  process.exitCode = 1;
+});

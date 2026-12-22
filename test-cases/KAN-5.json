@@ -1,0 +1,61 @@
+
+{
+  "issueKey": "KAN-5",
+  "title": "Forgot Password Functionality",
+  "testCases": [
+    {
+      "id": "TC-007",
+      "title": "[KAN-5] TC-007 - Navigate to Forgot Password page",
+      "type": "Positive",
+      "steps": [
+        "Open the Login page.",
+        "Click the Forgot Password link."
+      ],
+      "expectedResult": "The Forgot Password page should load successfully."
+    },
+    {
+      "id": "TC-008",
+      "title": "[KAN-5] TC-008 - Submit registered email address",
+      "type": "Positive",
+      "steps": [
+        "Open the Forgot Password page.",
+        "Enter a registered email address.",
+        "Click the Reset Password button."
+      ],
+      "expectedResult": "The application should accept the request and display an appropriate confirmation message."
+    },
+    {
+      "id": "TC-009",
+      "title": "[KAN-5] TC-009 - Submit empty email field",
+      "type": "Negative",
+      "steps": [
+        "Open the Forgot Password page.",
+        "Leave the email field empty.",
+        "Click the Reset Password button."
+      ],
+      "expectedResult": "The application should prevent submission and display required-field validation."
+    },
+    {
+      "id": "TC-010",
+      "title": "[KAN-5] TC-010 - Submit invalid email format",
+      "type": "Negative",
+      "steps": [
+        "Open the Forgot Password page.",
+        "Enter an invalid email address.",
+        "Click the Reset Password button."
+      ],
+      "expectedResult": "The application should reject the invalid email format and display validation."
+    },
+    {
+      "id": "TC-011",
+      "title": "[KAN-5] TC-011 - Submit unregistered email address",
+      "type": "Negative",
+      "steps": [
+        "Open the Forgot Password page.",
+        "Enter an email address that is not registered.",
+        "Click the Reset Password button."
+      ],
+      "expectedResult": "The application should display a generic response without revealing whether the email address is registered."
+    }
+  ]
+}
