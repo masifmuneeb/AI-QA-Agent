@@ -104,10 +104,15 @@ async function main() {
   }
 
   // STEP 3: Execute Playwright tests
-  const playwright = runStep("STEP 2: Executing Playwright Tests", [
+  const playwright = runStep(
+  `STEP 2: Executing Playwright Tests for ${issueKey}`,
+  [
     "playwright",
-    "test"
-  ]);
+    "test",
+    "--grep",
+    `\\[${issueKey}\\]`
+  ]
+);
 
   // STEP 4: Check whether fresh results were generated
   if (!fs.existsSync(resultsPath)) {
