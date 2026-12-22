@@ -3,10 +3,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-const issueKey = process.argv[2] || "KAN-4";
+const requestedIssue = process.argv[2];
 
-if (!/^[A-Z][A-Z0-9]+-\d+$/.test(issueKey)) {
-  throw new Error(`Invalid Jira issue key: ${issueKey}`);
+const isMasterSuite = !requestedIssue;
+const issueKey = requestedIssue || "ALL";
+
+if (
+  requestedIssue &&
+  !/^[A-Z][A-Z0-9]+-\d+$/.test(requestedIssue)
+) {
+  throw new Error(`Invalid Jira issue key: ${requestedIssue}`);
 }
 
 interface PlaywrightStats {
@@ -53,13 +59,39 @@ function runStep(
   };
 }
 
+function discoverIssueKeys(): string[] {
+  const testCasesFolder = path.join(process.cwd(), "test-cases");
+
+  if (!fs.existsSync(testCasesFolder)) {
+    throw new Error("The test-cases folder was not found.");
+  }
+
+  const files = fs.readdirSync(testCasesFolder);
+
+  const issueKeys = files
+    .filter(file => file.endsWith(".json"))
+    .map(file => path.basename(file, ".json"))
+    .filter(name => /^[A-Z][A-Z0-9]+-\d+$/.test(name))
+    .sort();
+
+  if (issueKeys.length === 0) {
+    throw new Error("No valid Jira test-case JSON files were found.");
+  }
+
+  return issueKeys;
+}
+
 function showFinalSummary(stats: PlaywrightStats) {
   const total =
-    stats.expected + stats.unexpected + stats.skipped + stats.flaky;
+    stats.expected +
+    stats.unexpected +
+    stats.skipped +
+    stats.flaky;
 
-  const passed = stats.expected + stats.flaky;
+  const passed = stats.expected;
   const failed = stats.unexpected;
   const skipped = stats.skipped;
+  const flaky = stats.flaky;
 
   const passRate = total
     ? ((passed / total) * 100).toFixed(2)
@@ -68,53 +100,68 @@ function showFinalSummary(stats: PlaywrightStats) {
   console.log("\n======================================");
   console.log("AI QA AGENT EXECUTION SUMMARY");
   console.log("======================================");
-  console.log("Jira Issue:", issueKey);
+  console.log("Execution Mode:", isMasterSuite ? "MASTER SUITE" : "SINGLE JIRA STORY");
+  console.log("Jira Issue:", isMasterSuite ? "ALL" : issueKey);
   console.log("Total Tests:", total);
   console.log("Passed:", passed);
   console.log("Failed:", failed);
   console.log("Skipped:", skipped);
-  console.log("Flaky:", stats.flaky);
+  console.log("Flaky:", flaky);
   console.log("Pass Rate:", `${passRate}%`);
   console.log("======================================");
 }
 
 async function main() {
-  console.log(`\nAI QA Agent starting for ${issueKey}`);
+  console.log("\n======================================");
+  console.log("AI QA AGENT STARTING");
+  console.log("======================================");
 
-  // STEP 1: Fetch Jira story and load test cases
-  const jira = runStep("STEP 1: Fetching Jira Story", [
-    "tsx",
-    "src/index.ts",
-    issueKey
-  ]);
+  const issueKeys = isMasterSuite
+    ? discoverIssueKeys()
+    : [issueKey];
 
-  if (!jira.success) {
-    throw new Error("Jira retrieval or test-case loading failed.");
+  console.log("\nJira stories selected:", issueKeys.join(", "));
+
+  // STEP 1: Fetch every selected Jira story and load its test cases.
+  for (const key of issueKeys) {
+    const jira = runStep(`STEP 1: Fetching Jira Story ${key}`, [
+      "tsx",
+      "src/index.ts",
+      key
+    ]);
+
+    if (!jira.success) {
+      throw new Error(
+        `Jira retrieval or test-case loading failed for ${key}.`
+      );
+    }
   }
 
-  // STEP 2: Remove previous results to prevent stale reports
-  const resultsPath = path.join(
-    process.cwd(),
-    "test-results",
-    "results.json"
-  );
+  // STEP 2: Remove previous Playwright results.
+  const resultsFolder = path.join(process.cwd(), "test-results");
+  const resultsPath = path.join(resultsFolder, "results.json");
+
+  fs.mkdirSync(resultsFolder, { recursive: true });
 
   if (fs.existsSync(resultsPath)) {
     fs.unlinkSync(resultsPath);
   }
 
-  // STEP 3: Execute Playwright tests
-  const playwright = runStep(
-  `STEP 2: Executing Playwright Tests for ${issueKey}`,
-  [
-    "playwright",
-    "test",
-    "--grep",
-    `\\[${issueKey}\\]`
-  ]
-);
+  // STEP 3: Execute all tests together, or filter one Jira story.
+  const playwrightArgs = ["playwright", "test"];
 
-  // STEP 4: Check whether fresh results were generated
+  if (!isMasterSuite) {
+    playwrightArgs.push("--grep", `\\[${issueKey}\\]`);
+  }
+
+  const playwright = runStep(
+    isMasterSuite
+      ? "STEP 2: Executing MASTER TEST SUITE"
+      : `STEP 2: Executing Playwright Tests for ${issueKey}`,
+    playwrightArgs
+  );
+
+  // STEP 4: Check that fresh results were generated.
   if (!fs.existsSync(resultsPath)) {
     throw new Error("Playwright results JSON was not created.");
   }
@@ -123,7 +170,7 @@ async function main() {
     fs.readFileSync(resultsPath, "utf8")
   ) as PlaywrightReport;
 
-  // STEP 5: Generate Excel report, even if some tests failed
+  // STEP 5: Generate the Excel report.
   const report = runStep("STEP 3: Generating Excel Report", [
     "tsx",
     "src/create-excel-report.ts",
@@ -134,7 +181,7 @@ async function main() {
     throw new Error("Excel report generation failed.");
   }
 
-  // STEP 6: Display final execution summary
+  // STEP 6: Display final summary.
   showFinalSummary(reportData.stats);
 
   const reportLine = report.output

@@ -43,6 +43,7 @@ interface PlaywrightSuite {
 }
 
 interface ExecutedTest {
+  issueKey: string;
   id: string;
   title: string;
   status: string;
@@ -54,7 +55,8 @@ interface PlaywrightReport {
   suites: PlaywrightSuite[];
 }
 
-const issueKey = process.argv[2] || "KAN-4";
+const requestedIssue = process.argv[2] || "KAN-4";
+const isMasterSuite = requestedIssue === "ALL";
 
 function collectTests(
   suites: PlaywrightSuite[],
@@ -66,9 +68,14 @@ function collectTests(
         const attempts = test.results || [];
         const lastAttempt = attempts[attempts.length - 1];
 
+        const issueMatch = spec.title.match(
+          /\[([A-Z][A-Z0-9]+-\d+)\]/
+        );
+
         const testId = spec.title.match(/TC-\d+/)?.[0] || "N/A";
 
         results.push({
+          issueKey: issueMatch?.[1] || "UNKNOWN",
           id: testId,
           title: spec.title,
           status: lastAttempt?.status || "unknown",
@@ -90,6 +97,34 @@ function collectTests(
   return results;
 }
 
+function getStatusCounts(tests: ExecutedTest[]) {
+  const passed = tests.filter(
+    test => test.status === "passed"
+  ).length;
+
+  const failed = tests.filter(
+    test =>
+      test.status === "failed" ||
+      test.status === "timedOut" ||
+      test.status === "interrupted" ||
+      test.status === "unknown"
+  ).length;
+
+  const skipped = tests.filter(
+    test => test.status === "skipped"
+  ).length;
+
+  return {
+    total: tests.length,
+    passed,
+    failed,
+    skipped,
+    passPercentage: tests.length
+      ? `${((passed / tests.length) * 100).toFixed(2)}%`
+      : "0%"
+  };
+}
+
 async function generateReport() {
   const resultsPath = path.join(
     process.cwd(),
@@ -97,33 +132,66 @@ async function generateReport() {
     "results.json"
   );
 
-  const testCasesPath = path.join(
+  const testCasesFolder = path.join(
     process.cwd(),
-    "test-cases",
-    `${issueKey}.json`
+    "test-cases"
   );
 
   if (!fs.existsSync(resultsPath)) {
     throw new Error("Playwright results not found. Run the tests first.");
   }
 
-  if (!fs.existsSync(testCasesPath)) {
-    throw new Error(`Test case file not found: ${testCasesPath}`);
-  }
-
   const playwrightData = JSON.parse(
     fs.readFileSync(resultsPath, "utf-8")
   ) as PlaywrightReport;
 
-  const testCaseData = JSON.parse(
-    fs.readFileSync(testCasesPath, "utf-8")
-  ) as TestCaseFile;
+  // Load the selected JSON test-case files.
+  const testCaseFiles = isMasterSuite
+    ? fs.readdirSync(testCasesFolder)
+        .filter(file => file.endsWith(".json"))
+        .filter(file =>
+          /^[A-Z][A-Z0-9]+-\d+\.json$/.test(file)
+        )
+    : [`${requestedIssue}.json`];
 
+  if (testCaseFiles.length === 0) {
+    throw new Error("No Jira test-case JSON files were found.");
+  }
+
+  const testCaseMap = new Map<string, {
+    title: string;
+    testCases: TestCase[];
+  }>();
+
+  for (const file of testCaseFiles) {
+    const filePath = path.join(testCasesFolder, file);
+
+    if (!fs.existsSync(filePath)) {
+      throw new Error(`Test case file not found: ${filePath}`);
+    }
+
+    const data = JSON.parse(
+      fs.readFileSync(filePath, "utf-8")
+    ) as TestCaseFile;
+
+    const key = path.basename(file, ".json");
+
+    testCaseMap.set(key, {
+      title: data.title,
+      testCases: data.testCases
+    });
+  }
+
+  // Collect Playwright results and sort by Jira issue and test ID.
   const executedTests = collectTests(playwrightData.suites);
 
-  // Sort report rows by numeric test case ID.
-  // This does not change the actual test execution order.
   executedTests.sort((a, b) => {
+    const issueComparison = a.issueKey.localeCompare(b.issueKey);
+
+    if (issueComparison !== 0) {
+      return issueComparison;
+    }
+
     const numberA = Number(a.id.match(/\d+/)?.[0] || 0);
     const numberB = Number(b.id.match(/\d+/)?.[0] || 0);
 
@@ -135,47 +203,34 @@ async function generateReport() {
   workbook.creator = "AI QA Agent";
   workbook.created = new Date();
 
-  // Summary worksheet
+  // WORKSHEET 1: Overall execution summary.
   const summary = workbook.addWorksheet("Execution Summary");
 
-  const passed = executedTests.filter(
-    test => test.status === "passed"
-  ).length;
-
-  const failed = executedTests.filter(
-    test =>
-      test.status === "failed" ||
-      test.status === "timedOut" ||
-      test.status === "interrupted"
-  ).length;
-
-  const skipped = executedTests.filter(
-    test => test.status === "skipped"
-  ).length;
-
-  const total = executedTests.length;
+  const overall = getStatusCounts(executedTests);
 
   summary.addRow(["AI QA Agent - Test Execution Report"]);
-  summary.addRow(["Jira Issue", issueKey]);
-  summary.addRow(["Story Title", testCaseData.title]);
+  summary.addRow(["Execution Mode", isMasterSuite ? "MASTER SUITE" : "SINGLE JIRA STORY"]);
+  summary.addRow(["Jira Issues", isMasterSuite
+    ? [...testCaseMap.keys()].join(", ")
+    : requestedIssue
+  ]);
   summary.addRow(["Execution Date", new Date()]);
   summary.addRow([]);
   summary.addRow(["Metric", "Result"]);
-  summary.addRow(["Total Tests", total]);
-  summary.addRow(["Passed", passed]);
-  summary.addRow(["Failed", failed]);
-  summary.addRow(["Skipped", skipped]);
-  summary.addRow([
-    "Pass Percentage",
-    total ? `${((passed / total) * 100).toFixed(2)}%` : "0%"
-  ]);
+  summary.addRow(["Total Tests", overall.total]);
+  summary.addRow(["Passed", overall.passed]);
+  summary.addRow(["Failed", overall.failed]);
+  summary.addRow(["Skipped", overall.skipped]);
+  summary.addRow(["Pass Percentage", overall.passPercentage]);
 
   summary.mergeCells("A1:B1");
+
   summary.getCell("A1").font = {
     bold: true,
     size: 16,
     color: { argb: "FFFFFFFF" }
   };
+
   summary.getCell("A1").fill = {
     type: "pattern",
     pattern: "solid",
@@ -183,10 +238,11 @@ async function generateReport() {
   };
 
   summary.getColumn(1).width = 25;
-  summary.getColumn(2).width = 35;
+  summary.getColumn(2).width = 45;
   summary.getCell("B4").numFmt = "dd-mmm-yyyy hh:mm";
 
   summary.getRow(6).font = { bold: true };
+
   summary.getRow(6).eachCell(cell => {
     cell.fill = {
       type: "pattern",
@@ -195,10 +251,51 @@ async function generateReport() {
     };
   });
 
-  // Detailed execution worksheet
+  // Add a breakdown for each Jira issue.
+  summary.addRow([]);
+  summary.addRow(["Jira Issue", "Story Title", "Total", "Passed", "Failed", "Skipped", "Pass Percentage"]);
+
+  for (const [key, data] of testCaseMap) {
+    const issueTests = executedTests.filter(
+      test => test.issueKey === key
+    );
+
+    const counts = getStatusCounts(issueTests);
+
+    summary.addRow([
+      key,
+      data.title,
+      counts.total,
+      counts.passed,
+      counts.failed,
+      counts.skipped,
+      counts.passPercentage
+    ]);
+  }
+
+  const breakdownHeader = 13;
+
+  summary.getRow(breakdownHeader).font = { bold: true };
+
+  summary.getRow(breakdownHeader).eachCell(cell => {
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FFD9EAF7" }
+    };
+  });
+
+  summary.getColumn(3).width = 15;
+  summary.getColumn(4).width = 15;
+  summary.getColumn(5).width = 15;
+  summary.getColumn(6).width = 15;
+  summary.getColumn(7).width = 20;
+
+  // WORKSHEET 2: Detailed execution results.
   const details = workbook.addWorksheet("Test Execution Details");
 
   details.columns = [
+    { header: "Jira Issue", key: "issueKey", width: 16 },
     { header: "Test Case ID", key: "id", width: 16 },
     { header: "Test Case Title", key: "title", width: 42 },
     { header: "Test Type", key: "type", width: 16 },
@@ -210,17 +307,21 @@ async function generateReport() {
   ];
 
   for (const result of executedTests) {
-    const testCase = testCaseData.testCases.find(
+    const issueData = testCaseMap.get(result.issueKey);
+
+    const testCase = issueData?.testCases.find(
       item => item.id === result.id
     );
 
-    const status = result.status === "passed"
-      ? "Passed"
-      : result.status === "skipped"
-        ? "Skipped"
-        : "Failed";
+    const status =
+      result.status === "passed"
+        ? "Passed"
+        : result.status === "skipped"
+          ? "Skipped"
+          : "Failed";
 
     details.addRow({
+      issueKey: result.issueKey,
       id: result.id,
       title: result.title,
       type: testCase?.type || "N/A",
@@ -249,13 +350,13 @@ async function generateReport() {
 
   details.autoFilter = {
     from: "A1",
-    to: "H1"
+    to: "I1"
   };
 
   details.views = [{ state: "frozen", ySplit: 1 }];
 
   for (let row = 2; row <= details.rowCount; row++) {
-    const statusCell = details.getCell(row, 5);
+    const statusCell = details.getCell(row, 6);
 
     statusCell.font = {
       bold: true,
@@ -274,6 +375,7 @@ async function generateReport() {
     };
   }
 
+  // Save a timestamped report.
   const reportFolder = path.join(process.cwd(), "reports");
 
   fs.mkdirSync(reportFolder, { recursive: true });
@@ -290,16 +392,22 @@ async function generateReport() {
     String(now.getSeconds()).padStart(2, "0")
   ].join("-");
 
+  const reportName = isMasterSuite
+    ? "MASTER_Test_Execution_Report"
+    : `${requestedIssue}_Test_Execution_Report`;
+
   const reportPath = path.join(
     reportFolder,
-    `${issueKey}_Test_Execution_Report_${timestamp}.xlsx`
+    `${reportName}_${timestamp}.xlsx`
   );
 
   await workbook.xlsx.writeFile(reportPath);
 
   console.log("\nExcel report generated successfully!");
   console.log("Report:", reportPath);
-  console.log(`Total: ${total} | Passed: ${passed} | Failed: ${failed}`);
+  console.log(
+    `Total: ${overall.total} | Passed: ${overall.passed} | Failed: ${overall.failed} | Skipped: ${overall.skipped}`
+  );
 }
 
 generateReport().catch(error => {
